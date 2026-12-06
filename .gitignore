@@ -1,0 +1,54 @@
+# ---- secrets and local data (never publish) ----
+backend/.env
+backend/data/
+backend/public_url.txt
+backend/llm_config.json
+*.db
+*.key
+*.pem
+
+# ---- dataset images and per-image lists (data agreements) ----
+colab_export_originals*/
+_check/
+test_images/
+test_glaucoma/
+demo_images/
+training/splits*/
+training/reports_originals*/
+training/reports/_debug/
+training/reports/.*cache.jsonl
+training/reports/*.json
+training/reports/*.csv
+!training/reports/class_distribution.csv
+results_v1/val_predictions.csv
+results_v1/gradcam_examples_val.jpg
+
+# ---- duplicate model copies (the four .pt files and calibration.json are kept) ----
+backend/models/*.part*
+backend/models/*.zip
+backend/models/_old/
+backend/models/_incoming/
+
+# ---- slides and office files ----
+*.pptx
+*.docx
+~$*
+
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# ---- mobile (Expo) ----
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/LICENSE
+node_modules/
+
+# ---- OS ----
+.DS_Store
+Thumbs.db
+desktop.ini

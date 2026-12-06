@@ -1,0 +1,8 @@
+{
+ "temperature": 0.9557289114285112,
+ "fitted_on": "val",
+ "run": "effb3_v1 (diseases) + effb3_v2_6class (other-condition gate)",
+ "uncertainty_threshold": 0.6,
+ "other_threshold": 0.4,
+ "mc_mi_threshold": 0.0032
+}

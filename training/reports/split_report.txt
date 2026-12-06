@@ -1,0 +1,81 @@
+EyeGuard-XAI — Phase 1 split report
+============================================================
+Generated: 2026-10-21 18:16:52
+Settings : {"ratios": {"train": 0.7, "val": 0.15, "test": 0.15}, "seed": 42, "keep_near_dups": false, "eval_max_copies_per_eye": 1, "train_max_copies_per_eye": null, "aptos_no_dr_as_normal": true, "refuge_non_glaucoma_as_normal": true, "sources_used": ["kaggle_fundus13", "aptos_binary_dr", "amdnet23", "refuge_train", "odir_processed", "amd_fundus_oct"]}
+
+Inventory images: 61562   included: 24846   excluded: 36716
+
+Exclusions by reason:
+    19819  source_not_used:unlabeled
+     9708  source_not_used:derived_copy
+     3270  label_outside_target_classes
+      865  augmented_copy_capped_in_test
+      854  augmented_copy_capped_in_val
+      722  source_not_used:unknown_provenance
+      546  source_not_used:not_disease_labeled
+      505  near_duplicate
+      183  non_fundus_image
+      182  exact_duplicate
+       54  label_conflict_in_duplicate_cluster
+        8  source_not_used:non_fundus
+
+Class counts by split (images):
+  class                         train      val     test    total
+  diabetic_retinopathy           9244     1751     1755    12750
+  amd                            1819      156      143     2118
+  glaucoma                       1306       52       51     1409
+  hypertensive_retinopathy       1068       57       56     1181
+  normal                         5172     1108     1108     7388
+  TOTAL                         18609     3124     3113    24846
+  independent groups           8934     1922     1917
+  actual fractions: {'train': 0.749, 'val': 0.1257, 'test': 0.1253}
+
+Images per source in each split:
+  [train]
+     amd_fundus_oct         {'amd': 77, 'normal': 40}
+     amdnet23               {'amd': 273, 'diabetic_retinopathy': 332, 'normal': 337}
+     aptos_binary_dr        {'diabetic_retinopathy': 991, 'normal': 982}
+     kaggle_fundus13        {'amd': 1327, 'diabetic_retinopathy': 7921, 'glaucoma': 1280, 'hypertensive_retinopathy': 935, 'normal': 2124}
+     odir_processed         {'amd': 142, 'hypertensive_retinopathy': 133, 'normal': 1438}
+     refuge_train           {'glaucoma': 26, 'normal': 251}
+  [val]
+     amd_fundus_oct         {'amd': 19, 'normal': 8}
+     amdnet23               {'amd': 59, 'diabetic_retinopathy': 73, 'normal': 76}
+     aptos_binary_dr        {'diabetic_retinopathy': 208, 'normal': 207}
+     kaggle_fundus13        {'amd': 41, 'diabetic_retinopathy': 1470, 'glaucoma': 43, 'hypertensive_retinopathy': 27, 'normal': 466}
+     odir_processed         {'amd': 37, 'hypertensive_retinopathy': 30, 'normal': 302}
+     refuge_train           {'glaucoma': 9, 'normal': 49}
+  [test]
+     amd_fundus_oct         {'amd': 25, 'normal': 9}
+     amdnet23               {'amd': 53, 'diabetic_retinopathy': 73, 'normal': 71}
+     aptos_binary_dr        {'diabetic_retinopathy': 200, 'normal': 213}
+     kaggle_fundus13        {'amd': 40, 'diabetic_retinopathy': 1482, 'glaucoma': 46, 'hypertensive_retinopathy': 27, 'normal': 455}
+     odir_processed         {'amd': 25, 'hypertensive_retinopathy': 29, 'normal': 300}
+     refuge_train           {'glaucoma': 5, 'normal': 60}
+
+Leakage checks (overlapping ids between splits; all must be 0): PASS
+  patient_id         {'train&val': 0, 'train&test': 0, 'val&test': 0}
+  eye_id             {'train&val': 0, 'train&test': 0, 'val&test': 0}
+  sha256             {'train&val': 0, 'train&test': 0, 'val&test': 0}
+  near_dup_cluster   {'train&val': 0, 'train&test': 0, 'val&test': 0}
+  group_id           {'train&val': 0, 'train&test': 0, 'val&test': 0}
+
+Train imbalance (max/min): 8.66
+Suggested class weights: {
+  "inverse_frequency": {
+    "diabetic_retinopathy": 0.4026,
+    "amd": 2.0461,
+    "glaucoma": 2.8498,
+    "hypertensive_retinopathy": 3.4848,
+    "normal": 0.7196
+  },
+  "effective_number_beta_0.999": {
+    "diabetic_retinopathy": 0.8206,
+    "amd": 0.9792,
+    "glaucoma": 1.1251,
+    "hypertensive_retinopathy": 1.2499,
+    "normal": 0.8252
+  }
+}
+
+Recommendation: Use class-weighted cross-entropy with the inverse-frequency (or effective-number) weights computed from the TRAIN split above, or a WeightedRandomSampler over the train split (dataset.make_weighted_sampler). Apply random augmentation only to the train split (dataset.build_train_transform). Never resample or augment val/test. Report macro-F1, per-class recall and balanced accuracy, not only accuracy.

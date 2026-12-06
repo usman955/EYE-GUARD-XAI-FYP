@@ -1,0 +1,91 @@
+EyeGuard-XAI — Phase 1 final report (inspection, cleaning, splits, validation)
+================================================================================
+Dataset root : C:\Users\mabdu\OneDrive\Desktop\Preprocess Data   (read-only; unchanged)
+Date         : 2026-10-21      Seed: 42      Split ratios requested: 70 / 15 / 15
+
+1. What the dataset is
+   61,563 files: 61,562 JPG images + preprocessing_report.csv. All images are
+   300x300 RGB JPEG copies of C:\Users\mabdu\OneDrive\Desktop\FYP\datasets made by an
+   earlier conversion script (1 source PNG failed there: RIM-ONE r1_Im080.png, truncated).
+   The resize did NOT preserve aspect ratio: oval ODIR/RFMiD fundus images are squashed.
+   No label files (ODIR annotations, RFMiD CSVs, REFUGE val/test labels) were copied.
+   31 source folders were mapped; see dataset_report.txt section 3 for each one's role.
+
+2. Quality
+   unreadable / corrupted images      : 0
+   near-blank images (flagged, kept)  : 8 (1 of them in the manifest)
+   exact-duplicate clusters (SHA-256) : 6,843 clusters, 14,307 images, 7,464 redundant copies
+   near-duplicates                    : 4,054 pHash candidate pairs among training candidates,
+                                        525 confirmed by vessel-detail correlation >= 0.5
+                                        (pHash alone falsely chained ~3,600 unrelated fundus images)
+   label conflicts                    : 54 images where the same picture carries two different
+                                        target labels (e.g. AMDNet23 "diabetes" == ODIR "H";
+                                        Kaggle AMD == Kaggle glaucoma) — all excluded
+   pre-augmented folders (Kaggle-13)  : HR 1,344 images = 192 eyes; glaucoma 1,878 = 313 eyes;
+                                        dry AMD 1,360 = 227 eyes; wet AMD 587 = 49 eyes
+
+3. Classes — all 5 present, none missing
+                              usable images   independent images*
+   diabetic_retinopathy           13,361            11,642
+   amd                             2,891               997
+   glaucoma                        1,918               353
+   hypertensive_retinopathy        1,550               398
+   normal                          7,586             7,393
+   * after collapsing duplicates and augmented copies of the same eye
+
+4. Patient identifiers
+   Available only as '<id>_<left|right>' file names (Kaggle-13 and ODIR_Processed):
+   19,440 of 24,846 manifest images carry one. Other sources have none; they are grouped
+   by image id + exact and confirmed near-duplicate clusters.
+
+5. Splits (splits/manifest.csv) — 24,846 images included, 36,716 excluded (exclusions.csv)
+                              train     val    test
+   diabetic_retinopathy        9,244   1,751   1,755
+   amd                         1,819     156     143
+   glaucoma                    1,306      52      51
+   hypertensive_retinopathy    1,068      57      56
+   normal                      5,172   1,108   1,108
+   TOTAL                      18,609   3,124   3,113
+   independent groups          8,934   1,922   1,917
+   Groups are assigned 70/15/15 per class. Image fractions are 75/12.5/12.5 because
+   val/test keep only ONE augmented copy per eye (1,719 copies excluded there).
+   Leakage: 0 shared group / patient / eye / SHA-256 / near-duplicate ids between splits.
+
+6. Validation (validation_report.txt) — all PASS
+   manifest files exist, all 24,846 decode through the eval pipeline, labels valid,
+   no group leakage, exclusions complete (manifest + exclusions = inventory),
+   originals unchanged (sizes/mtimes of all 61,562 files + SHA-256 of all included files),
+   preprocessing reproducible, split reproducible. PyTorch Dataset/DataLoader verified
+   on a 48-image sample of the real manifest (torch could not be installed on the local
+   machine from this session).
+
+7. Preprocessing (preprocessing.py; shared with the future inference service)
+   RGB -> 300x300 bicubic (no-op here) -> /255 -> ImageNet mean/std -> CHW float32.
+   torchvision EfficientNet_B3_Weights.IMAGENET1K_V1 expects resize 320 + centre-crop 300;
+   the crop is deliberately omitted because it would cut the retinal rim. No files copied.
+
+8. Class imbalance (train)
+   max/min = 8.66 (DR 9,244 vs HR 1,068). Inverse-frequency weights:
+   DR 0.40, AMD 2.05, glaucoma 2.85, HR 3.48, normal 0.72 (split_report.txt).
+   Use weighted cross-entropy or dataset.make_weighted_sampler; augment train only;
+   report macro-F1, per-class recall, balanced accuracy.
+
+9. Limitations that affect Phase 2
+   a. Source/style confound: almost all AMD, glaucoma and HR images come from the
+      colour-enhanced, pre-augmented Kaggle-13 set, while most normal images do not.
+      The model can learn "enhanced look => disease". Check per-source metrics and Grad-CAM.
+   b. Small independent minority classes: glaucoma ~353 and HR ~398 independent images;
+      val/test hold only ~51-57 eyes each, so per-class metrics have wide confidence intervals.
+   c. Images were stretched to 300x300 before this project; aspect ratio cannot be recovered
+      from this copy.
+   d. Assumed mappings: APTOS "No_DR" -> normal, REFUGE "non-glaucoma" -> normal,
+      AMDNet23 "diabetes" -> DR, ODIR_Processed folder labels taken as given.
+   e. ~16,000 ODIR-5K/RFMiD images are unusable here only because their label files are
+      missing; the originals folder (Desktop\FYP\datasets) may contain them.
+
+10. Reproduce (run from Preprocess Data\EyeGuard-XAI\training)
+   python inspect_dataset.py "C:\Users\mabdu\OneDrive\Desktop\Preprocess Data" --time-budget 600
+      (rerun until it prints complete; caches in reports\.inspect_cache.jsonl / .pair_cache.jsonl)
+   python prepare_data.py   "C:\Users\mabdu\OneDrive\Desktop\Preprocess Data"
+   python validate_prepared.py "C:\Users\mabdu\OneDrive\Desktop\Preprocess Data"
+      (delete reports\.validate_cache.jsonl first for a completely fresh validation)

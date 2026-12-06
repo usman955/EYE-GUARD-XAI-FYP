@@ -1,0 +1,6 @@
+cls,n_val,correct,recall,ci95_low,ci95_high
+diabetic_retinopathy,2050,1938,0.945,0.935,0.954
+amd,138,113,0.819,0.746,0.874
+glaucoma,43,18,0.419,0.284,0.567
+hypertensive_retinopathy,16,4,0.25,0.102,0.495
+normal,1347,1248,0.927,0.911,0.939

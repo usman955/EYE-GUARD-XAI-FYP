@@ -1,0 +1,123 @@
+EyeGuard-XAI — Phase 1 validation report
+============================================================
+Generated: 2026-10-21 18:29:19
+
+  PASS     manifest_files_exist
+  PASS     images_decode
+  PASS     labels_valid
+  PASS     no_group_leakage
+  PASS     exclusions_complete
+  PASS     originals_unchanged
+  PASS     preprocessing_reproducible
+  PASS     split_reproducible
+  SKIPPED  torch_dataloader
+
+Details:
+{
+  "manifest_files_exist": {
+    "checked": 24846,
+    "missing": []
+  },
+  "images_decode": {
+    "decoded": 24846,
+    "of": 24846,
+    "failures": []
+  },
+  "labels_valid": {
+    "bad": [],
+    "class_counts_by_split": {
+      "train": {
+        "amd": 1819,
+        "diabetic_retinopathy": 9244,
+        "glaucoma": 1306,
+        "hypertensive_retinopathy": 1068,
+        "normal": 5172
+      },
+      "val": {
+        "amd": 156,
+        "diabetic_retinopathy": 1751,
+        "glaucoma": 52,
+        "hypertensive_retinopathy": 57,
+        "normal": 1108
+      },
+      "test": {
+        "amd": 143,
+        "diabetic_retinopathy": 1755,
+        "glaucoma": 51,
+        "hypertensive_retinopathy": 56,
+        "normal": 1108
+      }
+    }
+  },
+  "no_group_leakage": {
+    "overlaps": {
+      "group_id": {
+        "train&val": 0,
+        "train&test": 0,
+        "val&test": 0
+      },
+      "patient_id": {
+        "train&val": 0,
+        "train&test": 0,
+        "val&test": 0
+      },
+      "eye_id": {
+        "train&val": 0,
+        "train&test": 0,
+        "val&test": 0
+      },
+      "sha256": {
+        "train&val": 0,
+        "train&test": 0,
+        "val&test": 0
+      },
+      "near_dup_cluster": {
+        "train&val": 0,
+        "train&test": 0,
+        "val&test": 0
+      }
+    },
+    "patient_ids_present": 19440
+  },
+  "exclusions_complete": {
+    "manifest": 24846,
+    "excluded": 36716,
+    "inventory": 61562,
+    "overlap": 0,
+    "unaccounted": 0
+  },
+  "originals_unchanged": {
+    "files_now": 61562,
+    "added": [],
+    "removed": [],
+    "size_or_mtime_changed": [],
+    "sha256_mismatch": [],
+    "sha256_rechecked": 24846
+  },
+  "preprocessing_reproducible": {
+    "sample": 200,
+    "spec": {
+      "color": "RGB (EXIF-transposed, alpha/palette/grayscale converted)",
+      "resize": "300x300, bicubic, no crop, no padding",
+      "scale": "uint8 -> float32 / 255",
+      "normalize_mean": [
+        0.485,
+        0.456,
+        0.406
+      ],
+      "normalize_std": [
+        0.229,
+        0.224,
+        0.225
+      ],
+      "layout": "CHW float32",
+      "torchvision_reference": "EfficientNet_B3_Weights.IMAGENET1K_V1: resize 320 bicubic, center-crop 300, ImageNet mean/std",
+      "deviation": "no 320->300 centre crop: inputs are already 300x300 full-fundus images and the crop would remove the retinal rim"
+    }
+  },
+  "split_reproducible": {
+    "rows": 24846,
+    "differences": 0
+  },
+  "torch_dataloader": "SKIPPED (--skip-torch)"
+}

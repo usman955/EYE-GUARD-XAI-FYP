@@ -1,0 +1,250 @@
+EyeGuard-XAI — Phase 1 dataset inspection report
+============================================================
+Dataset root : /sessions/rcw-01czvf7znjsrfy5k276jnqk3/mnt/Preprocess Data
+Generated    : 2026-10-21 18:16:42
+Total files  : 61563   images: 61562   non-image: 1
+   non-image: preprocessing_report.csv (label_or_metadata, 7709964 bytes)
+
+1. Directory structure (folders that directly contain images)
+------------------------------------------------------------
+      394  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/train/amd
+      400  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/train/cataract
+      400  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/train/diabetes
+      400  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/train/normal
+      100  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/valid/amd
+      100  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/valid/cataract
+      100  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/valid/diabetes
+      100  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection/AMDNet23 Dataset/valid/normal
+      129  AMD_Processed
+     1360  Diabetic Retinopathy and Retinal Diseases Fundus I/1.Dry AMD
+     1878  Diabetic Retinopathy and Retinal Diseases Fundus I/10.Glaucoma
+     3061  Diabetic Retinopathy and Retinal Diseases Fundus I/11.Normal Fundus
+      114  Diabetic Retinopathy and Retinal Diseases Fundus I/12. Advanced PDR
+      108  Diabetic Retinopathy and Retinal Diseases Fundus I/13. Very Severe NPDR
+      587  Diabetic Retinopathy and Retinal Diseases Fundus I/2.Wet AMD
+     2441  Diabetic Retinopathy and Retinal Diseases Fundus I/3.Mild DR
+     5368  Diabetic Retinopathy and Retinal Diseases Fundus I/4.Moderate DR
+     1918  Diabetic Retinopathy and Retinal Diseases Fundus I/5.Severe DR
+     1504  Diabetic Retinopathy and Retinal Diseases Fundus I/6.Proliferate DR
+     1505  Diabetic Retinopathy and Retinal Diseases Fundus I/7.Cataract
+     1344  Diabetic Retinopathy and Retinal Diseases Fundus I/8.Hypertensive Retinopathy
+     1265  Diabetic Retinopathy and Retinal Diseases Fundus I/9.Pathological Myopia
+      113  Diagnosis of Diabetic Retinopathy/test/DR
+      118  Diagnosis of Diabetic Retinopathy/test/No_DR
+     1050  Diagnosis of Diabetic Retinopathy/train/DR
+     1026  Diagnosis of Diabetic Retinopathy/train/No_DR
+      245  Diagnosis of Diabetic Retinopathy/valid/DR
+      286  Diagnosis of Diabetic Retinopathy/valid/No_DR
+      190  EyeGuard_Combined/AMD
+     1704  EyeGuard_Combined/Diabetic_Retinopathy
+     1213  EyeGuard_Combined/Glaucoma
+        1  EyeGuard_Combined/Hypertensive_Retinopathy
+     1000  ODIR/ODIR-5K/ODIR-5K/Testing Images
+     7000  ODIR/ODIR-5K/ODIR-5K/Training Images
+     6392  ODIR/preprocessed_images
+      326  ODIR_Processed/A
+      206  ODIR_Processed/H
+     2176  ODIR_Processed/N
+      113  Processed(DR)_dataset/test/DR
+      118  Processed(DR)_dataset/test/No_DR
+     1050  Processed(DR)_dataset/train/DR
+     1037  Processed(DR)_dataset/train/No_DR
+      245  Processed(DR)_dataset/valid/DR
+      286  Processed(DR)_dataset/valid/No_DR
+      640  RFMID/Evaluation_Set/Evaluation_Set/Validation
+      500  RFMID/Hypertensive/IM*  (100 subfolders)
+      640  RFMID/Test_Set/Test_Set/Test
+     1920  RFMID/Training_Set/Training_Set/Training
+        3  RFMID/rm_images
+      100  RIDB
+       80  RIM-ONE_DL_images/partitioned_randomly/training_set/normal
+        4  ROP (retinopathy of prematurity) infants serum metabolomic data/1. Supplementary Information（figure&table）
+      110  Retina Blood Vessels
+      161  Separated/AMD
+      545  Separated/Diabetic_Retinopathy
+        1  Separated/Hypertensive_Retinopathy
+        1  a-comprehensive-dataset-of-pattern-electroretinograms-for-ocular-electrophysiology-research-the-perg-ioba-dataset-1.0.0
+      113  archive (3)/Diagnosis of Diabetic Retinopathy/test/DR
+       93  archive (3)/Diagnosis of Diabetic Retinopathy/test/No_DR
+      194  csc
+      366  data
+       93  normal
+       62  p3kyx6j42f-1
+      400  processed_glaucoma/test
+      400  processed_glaucoma/train
+      406  processed_glaucoma/val
+      113  retino/test/DR
+      118  retino/test/No_DR
+     1050  retino/train/DR
+     1026  retino/train/No_DR
+      245  retino/valid/DR
+      286  retino/valid/No_DR
+       19  test
+     1402  train
+
+2. Formats / colour modes / sizes
+------------------------------------------------------------
+  formats   : {'JPEG': 61562}
+  modes     : {'RGB': 61562}
+  extensions: {'.jpg': 61562}
+  sizes     : {'300x300': 61562}
+
+3. Sources, roles and label mapping
+------------------------------------------------------------
+  [primary            ] USE   22453  Diabetic Retinopathy and Retinal Diseases Fundus I
+        -> Kaggle 13-class fundus set. AMD/glaucoma/HR/severe-DR folders are pre-augmented (name '<Class><id>_<eye>_0_<n>.jpg': several rotated, colour-enhanced copies of one ODIR eye). DR grades merged into one class.
+        labels: {'amd': 1947, 'glaucoma': 1878, 'normal': 3061, 'diabetic_retinopathy': 11453, '__out_of_scope__': 2770, 'hypertensive_retinopathy': 1344}
+  [primary            ] USE    2838  Diagnosis of Diabetic Retinopathy
+        -> APTOS-2019-derived binary DR set (Roboflow export). 'No_DR' means no diabetic retinopathy; mapping it to 'normal' is an ASSUMPTION (other pathology was not graded). Toggle via APTOS_NO_DR_AS_NORMAL.
+        labels: {'diabetic_retinopathy': 1408, 'normal': 1430}
+  [primary            ] USE    1994  AMDNet23 Fundus Image Dataset for  Age-Related Macular Degeneration Disease Detection
+        -> AMDNet23 (amd/cataract/diabetes/normal). 'diabetes' assumed = DR fundus.
+        labels: {'amd': 494, '__out_of_scope__': 500, 'diabetic_retinopathy': 500, 'normal': 500}
+  [primary            ] USE     400  processed_glaucoma/train
+        -> REFUGE training images: g####=glaucoma, n####=non-glaucoma. 'Non-glaucoma' -> 'normal' is an ASSUMPTION.
+        labels: {'glaucoma': 40, 'normal': 360}
+  [primary            ] USE    2708  ODIR_Processed
+        -> ODIR-5K eyes sorted into A/H/N folders by an earlier script. The ODIR annotation file itself is not in this folder, so the sort cannot be re-verified.
+        labels: {'amd': 326, 'hypertensive_retinopathy': 206, 'normal': 2176}
+  [primary            ] USE     366  data
+        -> Paired fundus (fp) + OCT (oct) AMD set. Only fundus photos are used.
+        labels: {'amd': 124, '__non_fundus__': 183, 'normal': 59}
+  [unknown_provenance ] skip    500  RFMID/Hypertensive
+        -> 100 IM###### folders, each 1 fundus + artery/vein/vessel masks. Matches the 'Data on Fundus Images for Vessels Segmentation, Detection of HR, DR and Papilledema' set; whether every image is HR is not verifiable here. Masks are non-fundus.
+        labels: {'__non_fundus__': 400, 'hypertensive_retinopathy': 100}
+  [unknown_provenance ] skip     93  normal
+        -> 93 n####.jpg of unknown origin.
+        labels: {'normal': 93}
+  [unknown_provenance ] skip    129  AMD_Processed
+        -> 129 '<n>_A.jpg' of unknown origin (possibly an earlier AMD extraction).
+        labels: {'amd': 129}
+  [derived_copy       ] skip   2838  retino
+        -> Same file names as 'Diagnosis of Diabetic Retinopathy'.
+        labels: {'diabetic_retinopathy': 1408, 'normal': 1430}
+  [derived_copy       ] skip   2849  Processed(DR)_dataset
+        -> Same file names as 'Diagnosis of Diabetic Retinopathy' (+11 No_DR in train).
+        labels: {'diabetic_retinopathy': 1408, 'normal': 1441}
+  [derived_copy       ] skip    206  archive (3)
+        -> Test split of the same APTOS set.
+        labels: {'diabetic_retinopathy': 113, 'normal': 93}
+  [derived_copy       ] skip   3108  EyeGuard_Combined
+        -> Earlier project merge of other sources.
+        labels: {'(no label)': 3108}
+  [derived_copy       ] skip    707  Separated
+        -> Earlier project merge of other sources.
+        labels: {'(no label)': 707}
+  [unlabeled          ] skip   8000  ODIR/ODIR-5K
+        -> ODIR-5K images; annotation .xlsx/.csv not present in this folder.
+        labels: {'(no label)': 8000}
+  [unlabeled          ] skip   6392  ODIR/preprocessed_images
+        -> Kaggle ODIR preprocessed images; full_df.csv not present.
+        labels: {'(no label)': 6392}
+  [unlabeled          ] skip   1920  RFMID/Training_Set
+        -> RFMiD; RFMiD_Training_Labels.csv not present.
+        labels: {'(no label)': 1920}
+  [unlabeled          ] skip    640  RFMID/Test_Set
+        -> RFMiD; labels CSV not present.
+        labels: {'(no label)': 640}
+  [unlabeled          ] skip    640  RFMID/Evaluation_Set
+        -> RFMiD; labels CSV not present.
+        labels: {'(no label)': 640}
+  [unlabeled          ] skip    406  processed_glaucoma/val
+        -> REFUGE validation; labels file not present.
+        labels: {'(no label)': 406}
+  [unlabeled          ] skip    400  processed_glaucoma/test
+        -> REFUGE test; labels file not present.
+        labels: {'(no label)': 400}
+  [unlabeled          ] skip   1402  train
+        -> 1,402 files (g#_#_.jpg, #_.jpg) of unknown origin and labels.
+        labels: {'(no label)': 1402}
+  [unlabeled          ] skip     19  test
+        -> 19 numeric files of unknown origin and labels.
+        labels: {'(no label)': 19}
+  [not_disease_labeled] skip     80  RIM-ONE_DL_images
+        -> RIM-ONE DL optic-disc crops (not full fundus); only 'normal' half present; 1 source file failed conversion.
+        labels: {'(no label)': 80}
+  [not_disease_labeled] skip    194  csc
+        -> Central serous chorioretinopathy images — not a target class.
+        labels: {'(no label)': 194}
+  [not_disease_labeled] skip    100  RIDB
+        -> Retinal identification database (biometrics), no disease labels.
+        labels: {'(no label)': 100}
+  [not_disease_labeled] skip    110  Retina Blood Vessels
+        -> Vessel-segmentation set, no disease labels.
+        labels: {'(no label)': 110}
+  [not_disease_labeled] skip     62  p3kyx6j42f-1
+        -> Mendeley dataset of unknown content/labels.
+        labels: {'(no label)': 62}
+  [non_fundus         ] skip      3  RFMID/rm_images
+        -> README figures.
+        labels: {'(no label)': 3}
+  [non_fundus         ] skip      1  a-comprehensive-dataset-of-pattern-electroretinograms
+        -> Electroretinogram figure.
+        labels: {'(no label)': 1}
+  [non_fundus         ] skip      4  ROP (retinopathy of prematurity)
+        -> Supplementary figures of a metabolomics paper.
+        labels: {'(no label)': 4}
+
+4. Data quality
+------------------------------------------------------------
+  unreadable / corrupted images : 0
+  near-blank (low information)  : 8
+     Diabetic Retinopathy and Retinal Diseases Fundus I/4.Moderate DR/14915_right.jpg
+     ODIR/ODIR-5K/ODIR-5K/Testing Images/1312_left.jpg
+     ODIR/ODIR-5K/ODIR-5K/Testing Images/1370_left.jpg
+     ODIR/ODIR-5K/ODIR-5K/Testing Images/1398_right.jpg
+     ODIR/ODIR-5K/ODIR-5K/Testing Images/1730_left.jpg
+     ODIR/ODIR-5K/ODIR-5K/Training Images/1209_left.jpg
+     ODIR/ODIR-5K/ODIR-5K/Training Images/4522_left.jpg
+     ODIR/preprocessed_images/1209_left.jpg
+  exact-duplicate clusters      : 6843 (14307 images, 7464 redundant copies)
+  near-duplicate check (training candidates): 4054 pHash candidate pairs (Hamming <= 4), 525 confirmed by vessel-detail correlation >= 0.5
+  duplicate clusters (exact, all images + confirmed near): 7236 (15219 images)
+  sources sharing duplicate clusters (top 15):
+       2801  aptos_binary_dr <> retino_copy
+       1408  eyeguard_combined <> processed_dr_copy
+        660  rfmid <> separated
+        400  eyeguard_combined <> refuge_test
+        400  eyeguard_combined <> refuge_train
+        400  eyeguard_combined <> refuge_val_test
+        295  eyeguard_combined <> rfmid
+        295  eyeguard_combined <> separated
+        206  aptos_binary_dr <> archive3_copy
+        206  archive3_copy <> retino_copy
+        160  amdnet23 <> odir_processed
+        124  amd_processed <> eyeguard_combined
+         87  kaggle_fundus13 <> odir_processed
+         29  eyeguard_combined <> odir5k_raw
+         14  amdnet23 <> kaggle_fundus13
+
+5. Pre-augmented folders (several augmented copies of the same eye)
+------------------------------------------------------------
+  kaggle_fundus13 / 1.Dry AMD                             images= 1360  unique eyes= 227  (~6.0 copies/eye)
+  kaggle_fundus13 / 10.Glaucoma                           images= 1878  unique eyes= 313  (~6.0 copies/eye)
+  kaggle_fundus13 / 2.Wet AMD                             images=  587  unique eyes=  49  (~12.0 copies/eye)
+  kaggle_fundus13 / 5.Severe DR                           images= 1918  unique eyes= 872  (~2.2 copies/eye)
+  kaggle_fundus13 / 6.Proliferate DR                      images= 1504  unique eyes= 708  (~2.1 copies/eye)
+  kaggle_fundus13 / 7.Cataract                            images= 1505  unique eyes= 301  (~5.0 copies/eye)
+  kaggle_fundus13 / 8.Hypertensive Retinopathy            images= 1344  unique eyes= 192  (~7.0 copies/eye)
+  kaggle_fundus13 / 9.Pathological Myopia                 images= 1265  unique eyes= 253  (~5.0 copies/eye)
+
+6. Patient identifiers
+------------------------------------------------------------
+  kaggle_fundus13              21696 images carry a parsable patient id ('<id>_<left|right>')
+  odir5k_raw                   8000 images carry a parsable patient id ('<id>_<left|right>')
+  odir_preprocessed            6392 images carry a parsable patient id ('<id>_<left|right>')
+  odir_processed               2692 images carry a parsable patient id ('<id>_<left|right>')
+  All other sources: no patient identifier in names or metadata; grouping falls back to
+  image/eye identity + exact and perceptual-hash duplicate clusters.
+
+7. Target classes (sources marked USE, readable images)
+------------------------------------------------------------
+  diabetic_retinopathy       images= 13361   independent (after collapsing dups/aug copies)= 11642
+  amd                        images=  2891   independent (after collapsing dups/aug copies)=   997
+  glaucoma                   images=  1918   independent (after collapsing dups/aug copies)=   353
+  hypertensive_retinopathy   images=  1550   independent (after collapsing dups/aug copies)=   398
+  normal                     images=  7586   independent (after collapsing dups/aug copies)=  7393
+  missing classes: none
+  imbalance (max/min images): 8.62
+
+Full per-file details: inventory.csv; duplicate clusters: duplicate_clusters.csv
