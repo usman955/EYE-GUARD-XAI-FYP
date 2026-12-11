@@ -50,6 +50,11 @@ export default function Account() {
         <Button title="Change server address" kind="quiet" icon="server-outline" onPress={() => router.push("/server")} />
       </Card>
       <Button title="Sign out" kind="danger" icon="log-out-outline" onPress={async () => { await signOut(""); router.replace("/login"); }} />
+      <Button title="Sign out on all devices" kind="quiet" icon="phone-portrait-outline" onPress={async () => {
+        setErr("");
+        try { await api("/api/auth/logout-all", { method: "POST" }); await signOut("You have been signed out on all devices."); router.replace("/login"); }
+        catch (e) { setErr(e.message); }
+      }} />
       <P muted style={{ textAlign: "center", fontSize: 12 }}>EyeGuard-XAI · research prototype · not a medical diagnosis</P>
     </Screen>
   );

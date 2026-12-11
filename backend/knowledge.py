@@ -5,7 +5,7 @@ PATIENT[lang][class]  plain-language text for patients (English and Urdu):
                       what it is, common symptoms, prevention, next step
 DOCTOR[class]         clinical reference for doctors: pathophysiology, staging, findings,
                       differential, work-up, guideline-level management, referral
-MODEL_CARD            what the model can and cannot do (validation figures)
+MODEL_CARD            what the model can and cannot do (final test-set figures)
 Content is general medical information at guideline level, not individual advice.
 """
 from __future__ import annotations
@@ -299,19 +299,20 @@ DOCTOR = {
     },
 }
 
-# Validation figures (effb3_v1 + v2 gate). Final test-set figures are added in Phase 11.
+# Final held-out test set (3,595 images, one per eye, never used for training or tuning).
+# "Main model" = the 5-class classifier alone; "system" = gate + specialists + uncertainty rules, as deployed.
 RELIABILITY = {
-    "diabetic_retinopathy": "Validation sensitivity for DR 94.5%.",
-    "amd": "Validation sensitivity for AMD 81.9%.",
-    "glaucoma": "On 430 test photos about 82% (36/44) of glaucoma cases were detected: a negative result does not exclude glaucoma.",
-    "hypertensive_retinopathy": "Validation sensitivity for hypertensive retinopathy about 44% (7/16) after a screening-sensitivity adjustment tuned on the same validation images (25% before); very few training cases.",
-    "normal": "Validation recall for normal 92.7%; glaucoma and hypertensive retinopathy are the most often missed.",
-    "other_disease": "The gate flags about 82% of non-target conditions; about 3% of target-disease images are wrongly flagged.",
+    "diabetic_retinopathy": "Test set: the main model recognised 94.3% of DR images (1,935/2,052); the complete system named 91.3% and referred 3.3% as uncertain.",
+    "amd": "Test set: the main model recognised 84.8% of AMD images (117/138); the complete system named 76.1% and referred 10.1% as uncertain.",
+    "glaucoma": "Test set: the main model alone recognised 27.3% of glaucoma eyes (12/44); with the glaucoma specialist the system named 64% (28/44). A negative result does not exclude glaucoma.",
+    "hypertensive_retinopathy": "Test set: only 16 HR eyes; the main model alone recognised none, the complete system named 3 and referred 8 for review. Very few training cases: treat any HR result with caution.",
+    "normal": "Test set: 90.9% of normal eyes were recognised (1,223/1,345). Glaucoma and hypertensive retinopathy are the diseases most often missed, so a normal result does not exclude them.",
+    "other_disease": "On validation the gate flagged about 82% of non-target conditions; about 3% of target-disease images were wrongly flagged.",
 }
 MODEL_CARD = """\
-Model: EfficientNet-B3 on 300x300 colour fundus photographs (ODIR-5K, RFMiD, Kaggle retinal dataset). A 6-class model flags "other eye condition" (threshold 0.40); otherwise a 5-class model names normal / DR / AMD / glaucoma / hypertensive retinopathy; confidence below 0.60 is reported as Uncertain.
-Validation (final held-out test pending): accuracy 92.4%, macro-F1 0.70. Recall: DR 94.5%, normal 92.3%, AMD 81.9%, glaucoma 41.9%, hypertensive retinopathy about 44% (sensitivity-adjusted).
-Limits: one photo per eye, no lesion-level detection, Grad-CAM shows where the network looked (not lesions), lower performance on raw clinic photos than on enhanced dataset images. Research prototype, not a medical device."""
+Model: EfficientNet-B3 on 300x300 colour fundus photographs (ODIR-5K, RFMiD, REFUGE, APTOS, AMDNet23 and two other public sets). A 6-class model flags "other eye condition" (threshold 0.40); glaucoma and hypertensive-retinopathy specialists (448 px) add sensitivity; confidence below 0.60 or high Monte Carlo Dropout uncertainty is reported as Uncertain.
+Held-out test set (3,595 images): accuracy 91.4%, macro-F1 0.62, calibration error 4.2% -> 3.4% after temperature scaling. Recall of the main model: DR 94.3%, normal 90.9%, AMD 84.8%, glaucoma 27.3% (64% with the specialist), hypertensive retinopathy 0/16 (3 named and 8 referred by the complete system). Photos flagged uncertain were right only 48% of the time, the rest 95%.
+Limits: one photo per eye, no lesion-level detection, Grad-CAM shows where the network looked (not lesions), lower performance on original clinic photos (76%) than on enhanced dataset images. Research prototype, not a medical device."""
 
 
 def risk_indicator(result: dict, lang: str = "en") -> dict:

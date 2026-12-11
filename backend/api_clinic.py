@@ -4,14 +4,17 @@ EyeGuard-XAI — accounts, patients, scans, chat history and reports (Phase 8).
 from __future__ import annotations
 
 import base64
+import binascii
 import io
 import json
+import re
 import shutil
+import threading
 from datetime import timedelta
 from pathlib import Path
 from typing import Callable
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -20,14 +23,21 @@ from sqlalchemy.orm import Session
 
 import auth
 import llm
+import security
+from security import audit, limit
 from db import ChatMessage, Patient, Scan, SessionLocal, User, get_db, next_patient_code, now
 from knowledge import DOCTOR, PATIENT, RELIABILITY
 from otp_service import otp_service
 
 router = APIRouter(prefix="/api")
 MODEL_GETTER: Callable | None = None          # set by app.py
-MAX_BYTES = 25 * 1024 * 1024
+MAX_BYTES = security.MAX_UPLOAD
 ALLOWED = {"image/jpeg", "image/png", "image/tiff", "image/bmp", "application/octet-stream"}
+# The file itself must really be one of these image formats (the browser's content type is not trusted).
+IMAGE_FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "TIFF": ".tif", "BMP": ".bmp"}
+MAX_PIXELS = 50_000_000                       # about 7000 x 7000; larger files are refused (decompression bombs)
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+_MODEL_LOCK = threading.Lock()                # one analysis at a time: the model keeps per-image state (Grad-CAM)
 
 
 def prediction_to_api(p, with_images: bool = True) -> dict:
@@ -51,9 +61,45 @@ def run_model(data: bytes):
         raise HTTPException(503, "Model service not configured.")
     m = MODEL_GETTER()
     try:
-        return m.predict(data)
-    except Exception as e:  # noqa: BLE001 — unreadable / corrupt image
-        raise HTTPException(422, f"This file could not be read as an image ({type(e).__name__}). Upload a JPEG or PNG fundus photo.")
+        with _MODEL_LOCK:
+            return m.predict(data)
+    except Exception:  # noqa: BLE001 — unreadable / corrupt image
+        raise HTTPException(422, "This file could not be read as an image. Upload a JPEG or PNG fundus photo.")
+
+
+async def read_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Read an uploaded photo safely: size limit, real image format, pixel limit. Returns (bytes, extension)."""
+    if file.content_type not in ALLOWED:
+        raise HTTPException(415, "This type of file is not supported. Upload a JPEG or PNG fundus photo.")
+    data = await file.read(MAX_BYTES + 1)
+    return data, check_image(data)
+
+
+def check_image(data: bytes) -> str:
+    """Size limit, real image format, pixel limit. Returns the file extension for storage."""
+    if not data:
+        raise HTTPException(400, "The file is empty.")
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "The file is larger than 25 MB.")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            fmt, (w, h) = im.format, im.size
+            im.verify()                           # structure check without decoding the whole image
+    except Image.DecompressionBombError:
+        raise HTTPException(413, "The image has too many pixels.")
+    except Exception:  # noqa: BLE001
+        raise HTTPException(415, "This file is not a readable image. Upload a JPEG or PNG fundus photo.")
+    if fmt not in IMAGE_FORMATS:
+        raise HTTPException(415, "This image format is not supported. Upload a JPEG or PNG fundus photo.")
+    if w * h > MAX_PIXELS or min(w, h) < 32:
+        raise HTTPException(413 if w * h > MAX_PIXELS else 422, "The image size is not usable for screening.")
+    return IMAGE_FORMATS[fmt]
+
+
+def safe_filename(name: str | None) -> str:
+    """Keep only the base name, without folders or control characters (it is shown back to users)."""
+    name = re.split(r"[\\/]", name or "")[-1]
+    return re.sub(r"[\x00-\x1f\x7f<>\"]", "", name).strip()[:255]
 
 
 # --------------------------------------------------------------------------- serializers
@@ -153,8 +199,8 @@ class RegisterIn(BaseModel):
 
 
 class LoginIn(BaseModel):
-    email: str
-    password: str
+    email: str = Field(..., max_length=254)
+    password: str = Field(..., max_length=128)
 
 
 class MeIn(BaseModel):
@@ -168,8 +214,8 @@ def _session(u: User) -> dict:
     return {"token": auth.make_token(u), "user": user_out(u), "expires_in_hours": auth.TOKEN_HOURS}
 
 
-@router.post("/auth/register")
-def register(body: RegisterIn, db: Session = Depends(get_db)):
+@router.post("/auth/register", dependencies=[Depends(limit("register", 10, 3600))])
+def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
     if not auth.EMAIL_RE.match(email):
         raise HTTPException(422, "Enter a valid email address.")
@@ -203,6 +249,7 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(503, "We could not send the verification email. Check the address and try again later.")
     db.commit()
+    audit("register", request, user=u.id, email=email, role=u.role)
     return _verify_needed(u, delivery)
 
 
@@ -244,8 +291,8 @@ class ResendIn(BaseModel):
     email: str = Field(..., max_length=254)
 
 
-@router.post("/auth/verify-email")
-def verify_email(body: VerifyIn, db: Session = Depends(get_db)):
+@router.post("/auth/verify-email", dependencies=[Depends(limit("verify", 30, 600))])
+def verify_email(body: VerifyIn, request: Request, db: Session = Depends(get_db)):
     u = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if u is None:
         raise HTTPException(400, "That code is wrong or has expired.")
@@ -256,12 +303,14 @@ def verify_email(body: VerifyIn, db: Session = Depends(get_db)):
     if not otp_service.verify_hash(u.otp_hash, u.otp_expires_at, body.code, u.email, auth.SECRET):
         u.otp_attempts = (u.otp_attempts or 0) + 1
         db.commit()
+        audit("otp_wrong", request, user=u.id, attempts=u.otp_attempts)
         if u.otp_expires_at is not None and otp_service.is_otp_expired(u.otp_expires_at):
             raise HTTPException(400, "This code has expired. Ask for a new code.")
         left = OTP_MAX_ATTEMPTS - u.otp_attempts
         raise HTTPException(400, f"That code is wrong. {left} attempt{'s' if left != 1 else ''} left." if left
                             else "Too many wrong codes. Ask for a new code.")
     u.email_verified, u.otp_hash, u.otp_expires_at, u.otp_attempts = True, None, None, 0
+    audit("email_verified", request, user=u.id)
     if u.status == "pending":
         db.commit()
         return {"pending": True, "user": user_out(u),
@@ -271,7 +320,7 @@ def verify_email(body: VerifyIn, db: Session = Depends(get_db)):
     return _session(u)
 
 
-@router.post("/auth/resend-code")
+@router.post("/auth/resend-code", dependencies=[Depends(limit("resend", 10, 600))])
 def resend_code(body: ResendIn, db: Session = Depends(get_db)):
     u = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     generic = {"sent": True, "message": "If this account still needs confirming, a new code has been sent."}
@@ -288,14 +337,18 @@ def resend_code(body: ResendIn, db: Session = Depends(get_db)):
     return _verify_needed(u, delivery)
 
 
-@router.post("/auth/login")
-def login(body: LoginIn, db: Session = Depends(get_db)):
+@router.post("/auth/login", dependencies=[Depends(limit("login", 30, 600))])
+def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
     if not auth.login_allowed(email):
+        audit("login_locked", request, email=email)
         raise HTTPException(429, "Too many failed attempts. Wait 10 minutes and try again.")
     u = db.scalar(select(User).where(User.email == email))
+    if u is None:
+        auth.burn_time(body.password)
     if u is None or not auth.verify_password(body.password, u.password_hash):
         auth.login_failed(email)
+        audit("login_failed", request, email=email)
         raise HTTPException(401, "Email or password is incorrect.")
     if u.email_verified is False:
         delivery = "previous"
@@ -314,6 +367,8 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(403, "This account has been deactivated. Contact the administrator.")
     u.last_login = now()
     db.commit()
+    auth.login_succeeded(email)
+    audit("login", request, user=u.id, role=u.role)
     return _session(u)
 
 
@@ -323,19 +378,37 @@ def me(u: User = Depends(auth.current_user)):
 
 
 @router.patch("/auth/me")
-def update_me(body: MeIn, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+def update_me(body: MeIn, request: Request, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
     u = db.merge(u)
     if body.name:
         u.name = body.name.strip()
     if body.language:
         u.language = body.language
+    out = None
     if body.new_password:
+        security.check("password", str(u.id), 10, 600, request)
         if not body.current_password or not auth.verify_password(body.current_password, u.password_hash):
+            audit("password_change_failed", request, user=u.id)
             raise HTTPException(403, "Current password is incorrect.")
         auth.check_password_rules(body.new_password)
         u.password_hash = auth.hash_password(body.new_password)
+        auth.revoke_sessions(u)                   # other devices are signed out
+        audit("password_changed", request, user=u.id)
     db.commit()
-    return user_out(u)
+    out = user_out(u)
+    if body.new_password:
+        out["token"] = auth.make_token(u)          # this device stays signed in
+    return out
+
+
+@router.post("/auth/logout-all")
+def logout_all(request: Request, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """Sign out on every device (for example after losing a phone)."""
+    u = db.merge(u)
+    auth.revoke_sessions(u)
+    db.commit()
+    audit("logout_all", request, user=u.id)
+    return {"signed_out": True}
 
 
 # --------------------------------------------------------------------------- admin
@@ -369,7 +442,8 @@ def list_users(_: User = Depends(auth.require("admin")), db: Session = Depends(g
 
 
 @router.post("/admin/users")
-def create_user(body: NewUserIn, _: User = Depends(auth.require("admin")), db: Session = Depends(get_db)):
+def create_user(body: NewUserIn, request: Request, admin: User = Depends(auth.require("admin")),
+                db: Session = Depends(get_db)):
     email = body.email.strip().lower()
     if not auth.EMAIL_RE.match(email):
         raise HTTPException(422, "Enter a valid email address.")
@@ -385,31 +459,38 @@ def create_user(body: NewUserIn, _: User = Depends(auth.require("admin")), db: S
              specialty=(body.specialty or "").strip() or None, created_at=now(), reviewed_at=now())
     db.add(u)
     db.commit()
+    audit("admin_create_user", request, admin=admin.id, user=u.id, role=u.role)
     return user_out(u)
 
 
 @router.post("/admin/users/{uid}/approve")
-def approve_user(uid: int, body: ReviewIn, _: User = Depends(auth.require("admin")), db: Session = Depends(get_db)):
+def approve_user(uid: int, body: ReviewIn, request: Request, admin: User = Depends(auth.require("admin")),
+                 db: Session = Depends(get_db)):
     u = db.get(User, uid)
     if u is None or u.role != "doctor":
         raise HTTPException(404, "Doctor account not found.")
     u.status, u.active, u.reviewed_at, u.review_note = "approved", True, now(), (body.note or "").strip() or None
     db.commit()
+    audit("admin_approve_doctor", request, admin=admin.id, user=u.id)
     return user_out(u)
 
 
 @router.post("/admin/users/{uid}/reject")
-def reject_user(uid: int, body: ReviewIn, _: User = Depends(auth.require("admin")), db: Session = Depends(get_db)):
+def reject_user(uid: int, body: ReviewIn, request: Request, admin: User = Depends(auth.require("admin")),
+                db: Session = Depends(get_db)):
     u = db.get(User, uid)
     if u is None or u.role != "doctor":
         raise HTTPException(404, "Doctor account not found.")
     u.status, u.reviewed_at, u.review_note = "rejected", now(), (body.note or "").strip() or None
+    auth.revoke_sessions(u)
     db.commit()
+    audit("admin_reject_doctor", request, admin=admin.id, user=u.id)
     return user_out(u)
 
 
 @router.patch("/admin/users/{uid}")
-def patch_user(uid: int, body: UserPatchIn, admin: User = Depends(auth.require("admin")), db: Session = Depends(get_db)):
+def patch_user(uid: int, body: UserPatchIn, request: Request, admin: User = Depends(auth.require("admin")),
+               db: Session = Depends(get_db)):
     u = db.get(User, uid)
     if u is None:
         raise HTTPException(404, "User not found.")
@@ -417,12 +498,17 @@ def patch_user(uid: int, body: UserPatchIn, admin: User = Depends(auth.require("
         if u.id == admin.id and not body.active:
             raise HTTPException(422, "You cannot deactivate your own account.")
         u.active = body.active
+        if not body.active:
+            auth.revoke_sessions(u)
     if body.name:
         u.name = body.name.strip()
     if body.password:
         auth.check_password_rules(body.password)
         u.password_hash = auth.hash_password(body.password)
+        auth.revoke_sessions(u)
     db.commit()
+    audit("admin_update_user", request, admin=admin.id, user=u.id, active=body.active,
+          password_reset=bool(body.password) or None)
     return user_out(u)
 
 
@@ -478,8 +564,10 @@ def list_patients(q: str = "", u: User = Depends(auth.require("doctor", "admin")
     if u.role == "doctor":
         stmt = stmt.where(Patient.doctor_id == u.id)
     if q.strip():
-        like = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Patient.name.ilike(like), Patient.code.ilike(like), Patient.mrn.ilike(like)))
+        term = q.strip()[:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{term}%"
+        stmt = stmt.where(or_(Patient.name.ilike(like, escape="\\"), Patient.code.ilike(like, escape="\\"),
+                              Patient.mrn.ilike(like, escape="\\")))
     return [patient_out(p, True, db) for p in db.scalars(stmt.order_by(Patient.created_at.desc()).limit(500)).all()]
 
 
@@ -513,6 +601,7 @@ def delete_patient(pid: int, u: User = Depends(auth.require("doctor", "admin")),
     folders = [s.folder for s in p.scans]
     db.delete(p)
     db.commit()
+    audit("patient_deleted", None, user=u.id, patient=pid)
     for f in folders:
         shutil.rmtree(f, ignore_errors=True)
     return {"deleted": pid}
@@ -520,15 +609,37 @@ def delete_patient(pid: int, u: User = Depends(auth.require("doctor", "admin")),
 
 # --------------------------------------------------------------------------- scans
 @router.post("/scans")
-async def create_scan(file: UploadFile = File(...), eye: str = Form("unknown"), patient_id: int | None = Form(None),
+async def create_scan(request: Request, file: UploadFile = File(...), eye: str = Form("unknown"),
+                      patient_id: int | None = Form(None),
                       u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
-    if file.content_type not in ALLOWED:
-        raise HTTPException(415, f"Files of type {file.content_type} are not supported. Upload a JPEG or PNG fundus photo.")
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "The file is empty.")
-    if len(data) > MAX_BYTES:
-        raise HTTPException(413, "The file is larger than 25 MB.")
+    security.check("analyse", str(u.id), 30, 600, request)
+    data, ext = await read_upload(file)
+    return await _analyse_and_save(u, db, data, ext, eye, patient_id, file.filename)
+
+
+class ScanJsonIn(BaseModel):
+    image: str = Field(..., max_length=security.MAX_JSON_UPLOAD)   # base64, optionally a data: URL
+    filename: str | None = Field(None, max_length=255)
+    eye: str = "unknown"
+    patient_id: int | None = None
+
+
+@router.post("/scans/json")
+async def create_scan_json(body: ScanJsonIn, request: Request, u: User = Depends(auth.current_user),
+                           db: Session = Depends(get_db)):
+    """Same as POST /scans, with the photo as base64 in JSON (used by the mobile app: reliable on Android)."""
+    security.check("analyse", str(u.id), 30, 600, request)
+    b64 = body.image.split(",", 1)[1] if body.image.startswith("data:") else body.image
+    try:
+        data = base64.b64decode(b64, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(400, "The photo data could not be read. Try choosing the photo again.")
+    ext = check_image(data)
+    return await _analyse_and_save(u, db, data, ext, body.eye, body.patient_id, body.filename)
+
+
+async def _analyse_and_save(u: User, db: Session, data: bytes, ext: str, eye: str, patient_id: int | None,
+                            filename: str | None):
     eye = eye if eye in ("left", "right", "unknown") else "unknown"
     patient = None
     if patient_id:
@@ -540,12 +651,11 @@ async def create_scan(file: UploadFile = File(...), eye: str = Form("unknown"), 
     result = prediction_to_api(p, with_images=False)
     s = Scan(owner_id=u.id, patient_id=patient.id if patient else None, eye=eye, created_at=now(), label=p.label,
              top_class=p.top_class, confidence=float(p.confidence), uncertain=bool(p.uncertain), result=result,
-             original_name=(file.filename or "")[:255])
+             original_name=safe_filename(filename))
     db.add(s)
     db.commit()
     folder = Path(s.folder)
     folder.mkdir(parents=True, exist_ok=True)
-    ext = Path(file.filename or "").suffix.lower()[:6] or ".img"
     (folder / f"original{ext}").write_bytes(data)
     (folder / "preprocessed.png").write_bytes(p.preprocessed_png)
     if p.gradcam_png:
@@ -599,14 +709,16 @@ def delete_scan(sid: int, u: User = Depends(auth.current_user), db: Session = De
     folder = s.folder
     db.delete(s)
     db.commit()
+    audit("scan_deleted", None, user=u.id, scan=sid)
     shutil.rmtree(folder, ignore_errors=True)
     return {"deleted": sid}
 
 
 @router.get("/scans/{sid}/explain")
-def scan_explain(sid: int, audience: str = "patient", language: str = "en",
+def scan_explain(sid: int, request: Request, audience: str = "patient", language: str = "en",
                  u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
     s = get_scan(db, u, sid)
+    security.check("explain", str(u.id), 60, 600, request)
     return llm.explain(s.result, audience_for(u, audience), language if language in ("en", "ur") else "en")
 
 
@@ -620,8 +732,10 @@ class ScanChatIn(PrepareIn):
 
 
 @router.post("/scans/{sid}/prepare")
-def scan_prepare(sid: int, body: PrepareIn, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+def scan_prepare(sid: int, body: PrepareIn, request: Request, u: User = Depends(auth.current_user),
+                 db: Session = Depends(get_db)):
     s = get_scan(db, u, sid)
+    security.check("explain", str(u.id), 60, 600, request)
     return llm.prepare(s.result, audience_for(u, body.audience), body.language)
 
 
@@ -675,8 +789,10 @@ def _chat_events(sid: int, uid: int, audience: str, lang: str, message: str):
 
 
 @router.post("/scans/{sid}/chat/stream")
-def scan_chat_stream(sid: int, body: ScanChatIn, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+def scan_chat_stream(sid: int, body: ScanChatIn, request: Request, u: User = Depends(auth.current_user),
+                     db: Session = Depends(get_db)):
     get_scan(db, u, sid)
+    security.check("chat", str(u.id), 40, 600, request)
     aud = audience_for(u, body.audience)
 
     def gen():
@@ -684,14 +800,17 @@ def scan_chat_stream(sid: int, body: ScanChatIn, u: User = Depends(auth.current_
             for ev in _chat_events(sid, u.id, aud, body.language, body.message.strip()):
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
         except Exception as e:  # noqa: BLE001
-            yield json.dumps({"type": "error", "detail": f"{type(e).__name__}: {e}"}) + "\n"
+            security.log.exception("chat failed: %s", type(e).__name__)
+            yield json.dumps({"type": "error", "detail": "The assistant could not answer. Try again."}) + "\n"
     return StreamingResponse(gen(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.post("/scans/{sid}/chat")
-def scan_chat(sid: int, body: ScanChatIn, u: User = Depends(auth.current_user), db: Session = Depends(get_db)):
+def scan_chat(sid: int, body: ScanChatIn, request: Request, u: User = Depends(auth.current_user),
+              db: Session = Depends(get_db)):
     get_scan(db, u, sid)
+    security.check("chat", str(u.id), 40, 600, request)
     final = None
     for ev in _chat_events(sid, u.id, audience_for(u, body.audience), body.language, body.message.strip()):
         if ev["type"] == "done":
@@ -710,11 +829,12 @@ def scan_report_link(sid: int, audience: str = "patient", u: User = Depends(auth
 
 
 @router.get("/scans/{sid}/report.pdf")
-def scan_report(sid: int, audience: str = "patient", t: str | None = None,
+def scan_report(sid: int, request: Request, audience: str = "patient", t: str | None = None,
                 cred=Depends(auth._bearer), db: Session = Depends(get_db)):
     from report import build_pdf
     u = auth.user_from_download_token(t, sid, db) if t else auth.current_user(cred, db)
     s = get_scan(db, u, sid)
+    security.check("report", str(u.id), 30, 600, request)
     pdf = build_pdf(s, audience_for(u, audience), u.name)
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="eyeguard-report-{sid}.pdf"'})

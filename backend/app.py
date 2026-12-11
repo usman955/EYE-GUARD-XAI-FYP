@@ -22,12 +22,14 @@ Model and language model
 """
 from __future__ import annotations
 
+import envfile  # noqa: F401  (first: reads backend/.env before any setting is used)
+
 import json
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -36,6 +38,7 @@ from pydantic import BaseModel, Field
 import api_clinic
 import auth
 import llm
+import security
 from db import SessionLocal, User, init_db
 from model_service import EyeGuardModel, Settings
 
@@ -56,8 +59,9 @@ def get_model() -> EyeGuardModel:
             _model = EyeGuardModel(s)
         except Exception as e:  # noqa: BLE001
             _load_error = f"{type(e).__name__}: {e}"
+            print(f"Model could not be loaded: {_load_error}", flush=True)   # details stay in the server window
     if _model is None:
-        raise HTTPException(503, f"Model not available: {_load_error}")
+        raise HTTPException(503, "The screening model is not available on this server.")
     return _model
 
 
@@ -75,33 +79,35 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="EyeGuard-XAI API", version="2.0", lifespan=lifespan,
-              description="Research prototype for retinal disease screening. Not a medical device.")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+_docs = security.SHOW_DOCS                       # hidden when the server is public (EYEGUARD_PUBLIC=1)
+app = FastAPI(title="EyeGuard-XAI API", version="2.1", lifespan=lifespan,
+              description="Research prototype for retinal disease screening. Not a medical device.",
+              docs_url="/docs" if _docs else None, redoc_url=None, openapi_url="/openapi.json" if _docs else None)
+# The website is served from this same server, and the mobile app is not a browser, so neither needs CORS.
+# Only origins listed in EYEGUARD_CORS_ORIGINS (and local development pages when not public) may call the API.
+app.add_middleware(CORSMiddleware, allow_origins=security.CORS_ORIGINS, allow_origin_regex=security.CORS_LOCAL_REGEX,
+                   allow_credentials=False, allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                   allow_headers=["Authorization", "Content-Type", "Accept"], max_age=600)
+app.add_middleware(security.BodyLimit)
+app.add_middleware(security.SecurityHeaders)      # added last = outermost, so every response gets the headers
 app.include_router(api_clinic.router)
 
 
 @app.get("/api/health")
 def health():
+    """Public check used by the app's "Test connection". Model details are not exposed."""
     try:
         m = get_model()
-        return {"status": "ok", "classes": m.classes, "device": str(m.device),
-                "uncertainty_threshold": m.s.uncertainty_threshold, "temperature": m.temperature,
-                "model": m.meta}
+        return {"status": "ok", "service": "eyeguard", "classes": m.classes}
     except HTTPException as e:
-        return {"status": "model_missing", "detail": e.detail}
+        return {"status": "model_missing", "service": "eyeguard", "detail": e.detail}
 
 
 @app.post("/api/predict")
-async def predict(file: UploadFile = File(...), _: User = Depends(auth.current_user)):
+async def predict(request: Request, file: UploadFile = File(...), u: User = Depends(auth.current_user)):
     """Analyse an image without saving it."""
-    if file.content_type not in api_clinic.ALLOWED:
-        raise HTTPException(415, f"Files of type {file.content_type} are not supported. Upload a JPEG or PNG fundus photo.")
-    data = await file.read()
-    if not data:
-        raise HTTPException(400, "The file is empty.")
-    if len(data) > api_clinic.MAX_BYTES:
-        raise HTTPException(413, "The file is larger than 25 MB.")
+    security.check("analyse", str(u.id), 30, 600, request)
+    data, _ext = await api_clinic.read_upload(file)
     from starlette.concurrency import run_in_threadpool
     p = await run_in_threadpool(api_clinic.run_model, data)
     return api_clinic.prediction_to_api(p)
@@ -139,12 +145,14 @@ def _strip_images(r: dict) -> dict:
 
 
 @app.post("/api/explain")
-def explain(body: ExplainIn, u: User = Depends(auth.current_user)):
+def explain(body: ExplainIn, request: Request, u: User = Depends(auth.current_user)):
+    security.check("explain", str(u.id), 60, 600, request)
     return llm.explain(_strip_images(body.result), api_clinic.audience_for(u, body.audience), body.language)
 
 
 @app.post("/api/chat/stream")
-def chat_stream(body: ChatIn, u: User = Depends(auth.current_user)):
+def chat_stream(body: ChatIn, request: Request, u: User = Depends(auth.current_user)):
+    security.check("chat", str(u.id), 40, 600, request)
     msgs = [m.model_dump() for m in body.messages]
     if not msgs or msgs[-1]["role"] != "user":
         raise HTTPException(422, "The last message must come from the user.")
@@ -155,13 +163,15 @@ def chat_stream(body: ChatIn, u: User = Depends(auth.current_user)):
             for ev in llm.chat_stream(msgs, _strip_images(body.result), aud, body.language):
                 yield json.dumps(ev, ensure_ascii=False) + "\n"
         except Exception as e:  # noqa: BLE001
-            yield json.dumps({"type": "error", "detail": f"{type(e).__name__}: {e}"}) + "\n"
+            security.log.exception("chat failed: %s", type(e).__name__)
+            yield json.dumps({"type": "error", "detail": "The assistant could not answer. Try again."}) + "\n"
     return StreamingResponse(events(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/chat")
-def chat(body: ChatIn, u: User = Depends(auth.current_user)):
+def chat(body: ChatIn, request: Request, u: User = Depends(auth.current_user)):
+    security.check("chat", str(u.id), 40, 600, request)
     try:
         return llm.chat([m.model_dump() for m in body.messages], _strip_images(body.result),
                         api_clinic.audience_for(u, body.audience), body.language)
@@ -175,11 +185,13 @@ def llm_status(_: User = Depends(auth.current_user)):
 
 
 @app.post("/api/llm/config")
-def llm_config(body: LLMConfigIn, _: User = Depends(auth.require("admin"))):
+def llm_config(body: LLMConfigIn, request: Request, admin: User = Depends(auth.require("admin"))):
+    changes = body.model_dump(exclude_none=True)
     try:
-        c = llm.update_config(body.model_dump(exclude_none=True))
+        c = llm.update_config(changes)
     except ValueError as e:
         raise HTTPException(422, str(e))
+    security.audit("admin_llm_config", request, admin=admin.id, fields=sorted(changes))   # names only, never the key
     return c.public()
 
 

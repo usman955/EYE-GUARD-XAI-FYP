@@ -1,0 +1,27 @@
+# Only backend/ and frontend/ go into the server image; never data, secrets or datasets.
+.git
+mobile
+training/*
+!training/config.py
+!training/preprocessing.py
+tests
+results_v1
+*.ipynb
+*.pptx
+*.zip
+*.tgz
+**/__pycache__
+**/*.pyc
+backend/.env
+backend/data
+backend/llm_config.json
+backend/public_url.txt
+backend/models/*.part*
+backend/models/_old
+backend/models/_incoming
+deploy/eyeguard.env
+colab_export_originals*
+_check
+test_images
+test_glaucoma
+demo_images

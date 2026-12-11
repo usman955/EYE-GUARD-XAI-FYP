@@ -30,21 +30,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 
-def _load_env_file(path: Path = Path(__file__).with_name(".env")) -> None:
-    """Read KEY=value lines from backend/.env without overriding real environment variables."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+def _load_env_file() -> None:
+    """Read backend/.env (see envfile.py); kept so this module also works on its own."""
+    import envfile
+    envfile.load()
 
 
 _load_env_file()

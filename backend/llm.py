@@ -77,6 +77,10 @@ class LLMConfig:
 
     def save(self):
         CONFIG_PATH.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        try:
+            os.chmod(CONFIG_PATH, 0o600)        # may hold an API key: owner-only where the OS supports it
+        except OSError:
+            pass
 
     def public(self) -> dict:
         d = asdict(self)
@@ -92,6 +96,16 @@ def get_config() -> LLMConfig:
     return _config
 
 
+def _check_url(url: str, what: str, https_required: bool) -> None:
+    from urllib.parse import urlparse
+    u = urlparse(url or "")
+    local = u.hostname in ("localhost", "127.0.0.1", "::1")
+    if u.scheme not in ("http", "https") or not u.hostname:
+        raise ValueError(f"{what} must start with http:// or https://")
+    if https_required and u.scheme != "https" and not local:
+        raise ValueError(f"{what} must use https:// so the API key is sent encrypted")
+
+
 def update_config(changes: dict) -> LLMConfig:
     global _config
     with _lock:
@@ -101,6 +115,8 @@ def update_config(changes: dict) -> LLMConfig:
                 setattr(c, k, v)
         if c.provider not in ("ollama", "api", "rules"):
             raise ValueError("provider must be ollama, api or rules")
+        _check_url(c.ollama_url, "Ollama address", https_required=False)
+        _check_url(c.api_base, "API address", https_required=True)   # the API key must travel encrypted
         c.save()
         _config = c
     if c.provider == "ollama":
@@ -116,8 +132,10 @@ class ProviderError(RuntimeError):
 def _open(url: str, payload: dict, headers: dict, timeout: float):
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), method="POST",
                                  headers={"Content-Type": "application/json", **headers})
+    if not url.lower().startswith(("http://", "https://")):
+        raise ProviderError("model address must be http(s)")
     try:
-        return urllib.request.urlopen(req, timeout=timeout)
+        return urllib.request.urlopen(req, timeout=timeout)  # nosec B310 - scheme checked above
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", "replace")[:300]
         raise ProviderError(f"HTTP {e.code}: {body}") from None
@@ -232,7 +250,9 @@ def status() -> dict:
     out = {"config": c.public(), "ollama": {"reachable": False, "model_installed": False},
            "api": {"configured": bool(c.api_key)}}
     try:
-        with urllib.request.urlopen(c.ollama_url.rstrip("/") + "/api/tags", timeout=3) as r:
+        if not c.ollama_url.lower().startswith(("http://", "https://")):
+            raise ValueError("bad address")
+        with urllib.request.urlopen(c.ollama_url.rstrip("/") + "/api/tags", timeout=3) as r:  # nosec B310 - http(s) only
             tags = json.loads(r.read().decode())
         names = [m.get("name", "") for m in tags.get("models", [])]
         out["ollama"] = {"reachable": True, "models": names,
@@ -393,7 +413,7 @@ def doctor_sections(result: dict) -> list:
                      "text": d["management"] + " Final decisions rest with the treating clinician."})
     secs += [{"title": "Referral", "text": d["referral"]},
              {"title": "Reliability of this result", "text": f"{RELIABILITY.get(top, '')} On a held-out test set of 3,595 "
-                                                    "images, overall accuracy was 91%. Grad-CAM shows where the network looked, not lesions. "
+                                                    "images, overall accuracy was 91.4%. Grad-CAM shows where the network looked, not lesions. "
                                                     "Research prototype, not a medical device."}]
     return secs
 

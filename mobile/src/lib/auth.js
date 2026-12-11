@@ -1,6 +1,6 @@
 // Login state shared by every screen: the signed-in user, sign in / out, server address.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, DEFAULT_SERVER, setServer, setToken, setUnauthorizedHandler } from "./api";
+import { api, DEFAULT_SERVER, DEV_SERVER, fixPort, getServer, ping, setServer, setToken, setUnauthorizedHandler } from "./api";
 import { getItem, removeItem, setItem } from "./storage";
 
 const AuthContext = createContext(null);
@@ -24,7 +24,13 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUnauthorizedHandler((msg) => { signOut(msg); });
     (async () => {
-      const s = (await getItem(K_SERVER)) || DEFAULT_SERVER;
+      let s = fixPort((await getItem(K_SERVER)) || DEFAULT_SERVER);
+      // Saved address no longer answers (new Wi-Fi, old example address) but the laptop running
+      // Expo does: switch to the laptop automatically.
+      if (DEV_SERVER && s !== DEV_SERVER && !(await ping(s)) && (await ping(DEV_SERVER))) {
+        s = DEV_SERVER;
+        await setItem(K_SERVER, s);
+      }
       setServer(s);
       setServerState(s);
       const t = await getItem(K_TOKEN);
@@ -45,11 +51,14 @@ export function AuthProvider({ children }) {
     setUser(session.user);
   }, []);
 
+  // A session belongs to one server: never send the token to a different address.
   const changeServer = useCallback(async (url) => {
-    setServer(url);
-    setServerState(url.trim().replace(/\/+$/, ""));
-    await setItem(K_SERVER, url.trim().replace(/\/+$/, ""));
-  }, []);
+    const next = fixPort(url.trim()).replace(/\/+$/, "");
+    if (next !== getServer() && (await getItem(K_TOKEN))) await signOut("The server address changed. Sign in again.");
+    setServer(next);
+    setServerState(next);
+    await setItem(K_SERVER, next);
+  }, [signOut]);
 
   const refreshUser = useCallback(async () => { setUser(await api("/api/auth/me")); }, []);
 

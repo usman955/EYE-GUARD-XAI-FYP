@@ -1,0 +1,35 @@
+# systemd service for EyeGuard (installed by deploy/install_linux.sh)
+[Unit]
+Description=EyeGuard-XAI retinal screening server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=eyeguard
+Group=eyeguard
+WorkingDirectory=/opt/eyeguard/backend
+EnvironmentFile=/etc/eyeguard/eyeguard.env
+Environment=HOME=/var/lib/eyeguard PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# only nginx on this machine can reach the app; nginx provides HTTPS to the outside
+ExecStart=/opt/eyeguard/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --proxy-headers --limit-concurrency 100 --timeout-keep-alive 15 --no-server-header
+Restart=always
+RestartSec=5
+
+# sandboxing: the service can write only to its data folder
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/eyeguard
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

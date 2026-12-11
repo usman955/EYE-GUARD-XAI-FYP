@@ -23,6 +23,9 @@ Team: Talha Hanif, Muhammed Usman. Supervisor: Muhammad Zulqarnain.
 - **Assistant chatbot** (Ollama locally, or any OpenAI-compatible API such as Groq) in English and
   Urdu, grounded in the scan result, with safety guardrails and a rule-based fallback.
 - **Android app** (Expo / React Native) using the same server.
+- **Security and networking:** HTTPS through an encrypted tunnel, strict browser security headers,
+  rate limits and account lock-out, session revocation, safe upload checks and a security log.
+  See [SECURITY.md](SECURITY.md).
 
 ## Results
 
@@ -41,6 +44,11 @@ EyeGuard-XAI/
 ├── frontend/            web app, served by the backend
 ├── mobile/              Android app (Expo)
 ├── results_v1/          validation metrics and confusion matrix
+├── tests/               automated security tests
+├── SECURITY.md          security and network design
+├── deploy/             university server installation (nginx, systemd, Docker)
+├── DEPLOY.md            server deployment guide
+├── start_lan.bat        runs the server for phones on the same Wi-Fi and shows the address
 └── start_public.bat     runs the server and publishes it through a Cloudflare Quick Tunnel
 ```
 
@@ -68,6 +76,10 @@ provider in the admin settings and set `EYEGUARD_API_KEY`.
 **Public address:** install `cloudflared` (`winget install --id Cloudflare.cloudflared`) and run
 `start_public.bat`. It prints an `https://….trycloudflare.com` address for the website and the app.
 
+## Deploy on a server
+
+See [DEPLOY.md](DEPLOY.md): `sudo bash deploy/install_linux.sh <domain>` on an Ubuntu server.
+
 ## Run the mobile app
 
 ```
@@ -79,9 +91,18 @@ npx expo start
 Scan the QR code with Expo Go, then enter the server address on the sign-in screen. To build an
 installable APK: `npm install -g eas-cli`, `eas login`, `eas build -p android --profile preview`.
 
+## Security tests
+
+```
+pip install httpx
+python tests/security_test.py path/to/fundus_photo.jpg
+python tests/security_test_public.py
+```
+
 ## Data
 
-The models were trained on public fundus datasets (including ODIR-5K, REFUGE, APTOS, AMDNet23
-and a Kaggle 13-class fundus set) and on BRSET, which is used under its data-use agreement. **No dataset images or
+The main models were trained on public fundus datasets: ODIR-5K, RFMiD, REFUGE, APTOS 2019, AMDNet23,
+a Kaggle 13-class fundus set and an AMD fundus/OCT set. The glaucoma and hypertensive-retinopathy
+specialists also used EyePACS-AIROGS-light and the HRDC 2023 challenge data. **No dataset images or
 per-image lists are included in this repository.** To retrain, download the datasets from their
 sources and run the scripts in `training/` (see `training/config.py`).

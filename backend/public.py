@@ -4,14 +4,23 @@ Starts the FastAPI server on 127.0.0.1:8000 and a Cloudflare Quick Tunnel in fro
 then prints the public address (https://<random>.trycloudflare.com). The website and the
 mobile app both use that address. The address changes every time this script starts.
 
+Network protections in this mode
+  - the server listens on 127.0.0.1 only: nothing on the Wi-Fi network can reach it directly,
+    all outside traffic arrives through the encrypted Cloudflare tunnel (HTTPS / TLS)
+  - EYEGUARD_PUBLIC=1: API docs hidden, visitor IPs read from the tunnel for rate limits and the
+    security log, HSTS sent to browsers, no CORS for other websites
+  - uvicorn: proxy headers only from 127.0.0.1, limited concurrent connections, short keep-alive,
+    no "server" header
+
 Usage (from the backend folder):  python public.py [--port 8000]
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - starts only uvicorn and cloudflared with fixed arguments
 import sys
 import threading
 import time
@@ -40,10 +49,10 @@ def wait_healthy(port: int, server: subprocess.Popen, timeout: float = 300) -> b
         if server.poll() is not None:
             return False
         try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:  # nosec B310 - fixed local URL
                 if r.status == 200:
                     return True
-        except Exception:  # noqa: BLE001 - still starting
+        except Exception:  # noqa: BLE001  # nosec B110 - server still starting
             pass
         time.sleep(1)
     return False
@@ -71,8 +80,11 @@ def main() -> int:
         return 1
 
     print("Starting the EyeGuard server (loading models can take a minute)...", flush=True)
+    env = {**os.environ, "EYEGUARD_PUBLIC": "1", "EYEGUARD_TRUST_PROXY": "1"}
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1",
-                               "--port", str(a.port)], cwd=HERE)
+                               "--port", str(a.port), "--proxy-headers", "--forwarded-allow-ips", "127.0.0.1",
+                               "--limit-concurrency", "100", "--timeout-keep-alive", "15", "--no-server-header"],
+                              cwd=HERE, env=env)  # nosec B603 - fixed arguments, no shell
     try:
         if not wait_healthy(a.port, server):
             print("The server did not start. Read the messages above for the reason.")
@@ -80,7 +92,7 @@ def main() -> int:
         print("Server is up. Opening the public tunnel...", flush=True)
         tunnel = subprocess.Popen([cf, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{a.port}"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                  encoding="utf-8", errors="replace")
+                                  encoding="utf-8", errors="replace")  # nosec B603 - fixed arguments, no shell
         found = threading.Event()
         recent: list[str] = []
 

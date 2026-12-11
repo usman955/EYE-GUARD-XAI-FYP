@@ -43,7 +43,9 @@ export default function NewScan() {
       const p = await ImagePicker.requestCameraPermissionsAsync();
       if (Platform.OS !== "web" && !p.granted) { setErr("Camera permission is needed to take a photo."); return; }
     }
-    const opts = { mediaTypes: ["images"], quality: 1, allowsEditing: false };
+    // On phones the photo is also read as base64 and sent as JSON: file uploads from Expo Go on
+    // Android can fail with "Network request failed", plain JSON requests do not.
+    const opts = { mediaTypes: ["images"], quality: 1, allowsEditing: false, base64: Platform.OS !== "web" };
     const r = camera ? await ImagePicker.launchCameraAsync(opts) : await ImagePicker.launchImageLibraryAsync(opts);
     if (r && !r.canceled && r.assets && r.assets[0]) setAsset(r.assets[0]);
   }
@@ -51,12 +53,19 @@ export default function NewScan() {
   async function upload() {
     setErr(""); setBusy(true);
     try {
-      const fd = new FormData();
-      const [part, name] = await filePart(asset);
-      if (name) fd.append("file", part, name); else fd.append("file", part);
-      fd.append("eye", eye);
-      if (doctor && patientId) fd.append("patient_id", String(patientId));
-      const s = await api("/api/scans", { method: "POST", form: fd, timeout: 180000 });
+      let s;
+      if (Platform.OS !== "web" && asset.base64) {
+        s = await api("/api/scans/json", { method: "POST", timeout: 180000, json: {
+          image: asset.base64, filename: asset.fileName || null, eye,
+          patient_id: doctor && patientId ? patientId : null } });
+      } else {
+        const fd = new FormData();
+        const [part, name] = await filePart(asset);
+        if (name) fd.append("file", part, name); else fd.append("file", part);
+        fd.append("eye", eye);
+        if (doctor && patientId) fd.append("patient_id", String(patientId));
+        s = await api("/api/scans", { method: "POST", form: fd, timeout: 180000 });
+      }
       setAsset(null); setEye("unknown");
       router.push(`/scan/${s.id}`);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }

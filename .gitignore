@@ -1,7 +1,9 @@
 # ---- secrets and local data (never publish) ----
 backend/.env
+deploy/eyeguard.env
 backend/data/
 backend/public_url.txt
+backend/lan_url.txt
 backend/llm_config.json
 *.db
 *.key

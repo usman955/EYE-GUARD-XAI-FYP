@@ -10,6 +10,12 @@
         "buildType": "apk"
       }
     },
-    "production": {}
+    "production": {},
+    "university": {
+      "extends": "preview",
+      "env": {
+        "EXPO_PUBLIC_EYEGUARD_SERVER": ""
+      }
+    }
   }
 }

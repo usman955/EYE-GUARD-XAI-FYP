@@ -6,7 +6,8 @@ Roles
   doctor  added by the admin; manages patients, scans for patients, doctor + patient explanations
   user    signs up from the app; own scans only, patient explanations only
 
-Passwords: PBKDF2-SHA256 (600k iterations, random salt). Sessions: signed JWT (HS256), 12 h.
+Passwords: PBKDF2-SHA256 (600k iterations, random salt). Sessions: signed JWT (HS256), 12 h, carrying a
+token version so a password change, deactivation or "sign out everywhere" ends all older sessions.
 """
 from __future__ import annotations
 
@@ -39,7 +40,16 @@ def _secret() -> str:
     f = DATA_DIR / "secret.key"
     if not f.exists():
         f.write_text(secrets.token_urlsafe(48))
+        _private(f)
     return f.read_text().strip()
+
+
+def _private(f) -> None:
+    """Owner-only file permissions (effective on Linux/macOS; Windows keeps the folder's permissions)."""
+    try:
+        os.chmod(f, 0o600)
+    except OSError:
+        pass
 
 
 SECRET = _secret()
@@ -73,8 +83,22 @@ def check_password_rules(pw: str):
 
 
 def make_token(user: User) -> str:
-    exp = datetime.now(timezone.utc) + timedelta(hours=TOKEN_HOURS)
-    return jwt.encode({"sub": str(user.id), "role": user.role, "exp": exp}, SECRET, algorithm="HS256")
+    t = datetime.now(timezone.utc)
+    return jwt.encode({"sub": str(user.id), "role": user.role, "tv": user.token_version or 0,
+                       "iat": t, "exp": t + timedelta(hours=TOKEN_HOURS)}, SECRET, algorithm="HS256")
+
+
+def revoke_sessions(user: User) -> None:
+    """Every token issued before this call stops working (caller commits)."""
+    user.token_version = (user.token_version or 0) + 1
+
+
+# A password check for unknown emails too, so response time does not reveal which emails have accounts.
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
+
+
+def burn_time(pw: str) -> None:
+    verify_password(pw, _DUMMY_HASH)
 
 
 # simple in-memory brute-force protection: 5 failed logins per email per 10 minutes
@@ -90,6 +114,15 @@ def login_allowed(email: str) -> bool:
 
 def login_failed(email: str):
     _failed[email].append(time.time())
+
+
+def login_succeeded(email: str):
+    _failed.pop(email, None)
+
+
+def _usable(user: User | None, data: dict) -> bool:
+    return (user is not None and user.active and user.status == "approved" and user.email_verified is not False
+            and int(data.get("tv", 0)) == (user.token_version or 0))
 
 
 _bearer = HTTPBearer(auto_error=False)
@@ -108,8 +141,8 @@ def current_user(cred: HTTPAuthorizationCredentials | None = Depends(_bearer),
     if data.get("purpose"):                      # a one-file download link is never a login session
         raise HTTPException(401, "Invalid session. Sign in again.")
     user = db.get(User, int(data["sub"]))
-    if user is None or not user.active or user.status != "approved" or user.email_verified is False:
-        raise HTTPException(401, "This account is not active.")
+    if not _usable(user, data):
+        raise HTTPException(401, "Your session has ended. Sign in again.")
     return user
 
 
@@ -120,7 +153,8 @@ def make_download_token(user: User, scan_id: int) -> str:
     """Short-lived token for one PDF download, so a phone can open the report in its browser
     (a browser link cannot carry the Authorization header)."""
     exp = datetime.now(timezone.utc) + timedelta(minutes=DOWNLOAD_MINUTES)
-    return jwt.encode({"sub": str(user.id), "scan": scan_id, "purpose": "report", "exp": exp}, SECRET, algorithm="HS256")
+    return jwt.encode({"sub": str(user.id), "scan": scan_id, "purpose": "report", "tv": user.token_version or 0,
+                       "exp": exp}, SECRET, algorithm="HS256")
 
 
 def user_from_download_token(token: str, scan_id: int, db: Session) -> User:
@@ -133,8 +167,8 @@ def user_from_download_token(token: str, scan_id: int, db: Session) -> User:
     if data.get("purpose") != "report" or data.get("scan") != scan_id:
         raise HTTPException(401, "Invalid download link.")
     user = db.get(User, int(data["sub"]))
-    if user is None or not user.active or user.status != "approved" or user.email_verified is False:
-        raise HTTPException(401, "This account is not active.")
+    if not _usable(user, data):
+        raise HTTPException(401, "Invalid download link.")
     return user
 
 
@@ -157,4 +191,5 @@ def ensure_admin(db: Session) -> str | None:
     f = DATA_DIR / "admin_credentials.txt"
     f.write_text(f"EyeGuard admin account\nemail: {email}\npassword: {pw}\n"
                  f"Change this password after the first sign-in (Account page), then delete this file.\n")
+    _private(f)
     return f"Admin account created: {email} / {pw}  (also saved in {f})"

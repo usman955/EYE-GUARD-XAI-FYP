@@ -799,17 +799,26 @@ async function viewAccount(main) {
   const err1 = h("p", { class: "err" }), err2 = h("p", { class: "err" });
   const docInfo = ME.role === "doctor" ? h("p", { class: "muted", style: "margin-top:-14px;margin-bottom:18px" },
     [ME.pmdc_number && (ME.licence_authority || "Licence") + " " + ME.pmdc_number, ME.institution, ME.specialty].filter(Boolean).join(", ")) : null;
-  main.replaceChildren(pageHead("Account", ME.email), docInfo,
+  main.replaceChildren(pageHead("Account", ME.email), docInfo || "",
     h("div", { class: "grid-2" },
       h("section", { class: "panel" }, h("form", { style: "display:grid;gap:14px", onsubmit: async (e) => { e.preventDefault(); err1.textContent = "";
           try { ME = await api("/api/auth/me", { method: "PATCH", json: { name: name.value, language: lang.value } }); toast("Profile saved"); render(); } catch (ex) { err1.textContent = ex.message; } } },
         h("h2", {}, "Profile"), h("label", { class: "field" }, "Name", name),
         h("label", { class: "field" }, "Language for explanations", lang), err1, h("div", {}, h("button", { class: "btn" }, "Save profile")))),
       h("section", { class: "panel" }, h("form", { style: "display:grid;gap:14px", onsubmit: async (e) => { e.preventDefault(); err2.textContent = "";
-          try { await api("/api/auth/me", { method: "PATCH", json: { current_password: cur.value, new_password: nw.value } }); cur.value = nw.value = ""; toast("Password changed"); } catch (ex) { err2.textContent = ex.message; } } },
+          try {
+            const r = await api("/api/auth/me", { method: "PATCH", json: { current_password: cur.value, new_password: nw.value } });
+            if (r.token) { TOKEN = r.token; store.set("eg_token", r.token); }   // other devices are signed out, this one stays in
+            cur.value = nw.value = ""; toast("Password changed. Other devices have been signed out.");
+          } catch (ex) { err2.textContent = ex.message; } } },
         h("h2", {}, "Change password"), h("label", { class: "field" }, "Current password", cur),
         h("label", { class: "field" }, "New password", h("span", { class: "hint" }, "At least 8 characters, with a letter and a number"), nw), err2,
-        h("div", {}, h("button", { class: "btn" }, "Change password"))))));
+        h("div", {}, h("button", { class: "btn" }, "Change password"))))),
+    h("section", { class: "panel", style: "margin-top:18px" }, h("h2", {}, "Sessions"),
+      h("p", { class: "muted" }, "Lost a phone or signed in on a shared computer? Sign out of EyeGuard on every device, including this one."),
+      h("div", {}, h("button", { class: "btn quiet", onclick: async () => {
+        try { await api("/api/auth/logout-all", { method: "POST" }); signOut("You have been signed out on all devices."); } catch (ex) { toast(ex.message); } } },
+        "Sign out on all devices"))));
 }
 
 render();

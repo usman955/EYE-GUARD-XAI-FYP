@@ -71,6 +71,8 @@ class User(Base):
     otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     otp_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     otp_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # raised on password change / deactivation / "sign out everywhere": older sessions stop working
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Patient(Base):

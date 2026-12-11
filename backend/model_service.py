@@ -109,7 +109,7 @@ class EyeGuardModel:
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         if not self.s.model_path.exists():
             raise FileNotFoundError(f"model not found: {self.s.model_path} — copy best.pt from Phase 2 there")
-        ck = torch.load(self.s.model_path, map_location="cpu", weights_only=False)
+        ck = torch.load(self.s.model_path, map_location="cpu", weights_only=True)   # data only: a tampered file cannot run code
         self.classes = list(ck.get("classes", C.TARGET_CLASSES))
         net = efficientnet_b3(weights=None)
         net.classifier[1] = nn.Linear(net.classifier[1].in_features, len(self.classes))
@@ -140,7 +140,7 @@ class EyeGuardModel:
         self.gate = None
         self.disease_classes = list(self.classes)
         if self.s.gate_path.exists():
-            g = torch.load(self.s.gate_path, map_location="cpu", weights_only=False)
+            g = torch.load(self.s.gate_path, map_location="cpu", weights_only=True)   # data only: a tampered file cannot run code
             gnet = efficientnet_b3(weights=None)
             gnet.classifier[1] = nn.Linear(gnet.classifier[1].in_features, len(g["classes"]))
             gnet.load_state_dict(g["model"])
@@ -158,7 +158,7 @@ class EyeGuardModel:
                                              ("hypertensive_retinopathy", self.s.hr_path, self.s.hr_threshold, False)):
             if not path.exists() or cls not in self.disease_classes:
                 continue
-            sk = torch.load(path, map_location="cpu", weights_only=False)
+            sk = torch.load(path, map_location="cpu", weights_only=True)   # data only: a tampered file cannot run code
             snet = efficientnet_b3(weights=None)
             snet.classifier[1] = nn.Linear(snet.classifier[1].in_features, 1)
             snet.load_state_dict(sk["model"])
